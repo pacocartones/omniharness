@@ -49,4 +49,4 @@ func Line(s string, n int) string {
 	return Clip(lineBreaks.Replace(s), n)
 }
 
-var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ")
+var lineBreaks = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
