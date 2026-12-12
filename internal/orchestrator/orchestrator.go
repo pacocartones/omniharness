@@ -28,7 +28,6 @@ import (
 	"omniharness/internal/session"
 	"omniharness/internal/strategy"
 	"omniharness/internal/task"
-	"omniharness/internal/text"
 	"omniharness/internal/tools"
 )
 
@@ -562,7 +561,9 @@ func formatDepOutputs(step strategy.Step, depOutputs map[string]string) string {
 		if out == "" {
 			continue
 		}
-		out = text.ClipWith(out, depOutputCap, "\n...[truncated]")
+		if len(out) > depOutputCap {
+			out = out[:depOutputCap] + "\n...[truncated]"
+		}
 		fmt.Fprintf(&b, "\n\n[Output from step %q]\n%s", id, out)
 	}
 	return b.String()
@@ -874,7 +875,11 @@ func stepNames(steps []strategy.Step) []string {
 }
 
 func summarizeOutput(s string) string {
-	return text.Clip(strings.TrimSpace(s), 300)
+	s = strings.TrimSpace(s)
+	if len(s) <= 300 {
+		return s
+	}
+	return s[:300] + "…"
 }
 
 // missingCapabilities returns the step's required capabilities that nothing
