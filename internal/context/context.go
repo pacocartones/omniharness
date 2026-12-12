@@ -10,7 +10,6 @@ import (
 
 	"omniharness/internal/gateway"
 	"omniharness/internal/task"
-	"omniharness/internal/text"
 )
 
 // Message is a single conversational message.
@@ -355,7 +354,9 @@ func Summarize(messages []Message, maxChars int) string {
 		if content == "" {
 			continue
 		}
-		content = text.Clip(content, 300)
+		if len(content) > 300 {
+			content = content[:300] + "…"
+		}
 		line := m.Role + ": " + content
 		if b.Len()+len(line) > maxChars {
 			break
