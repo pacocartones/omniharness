@@ -499,15 +499,18 @@ func (o *Orchestrator) executePlan(ctx context.Context, t *task.Task, plan strat
 	}
 	// Applied here, on the caller's goroutine, rather than by each worker as
 	// it repairs: workers race the main goroutine's own writes to the task,
-	// and on cancellation this returns while they are still running.
+	// and on cancellation this returns while they are still running. The same
+	// goes for the error and the replan request, which a worker still running
+	// may set after this point: read them under the lock too.
 	mu.Lock()
 	total := repairs
+	replanReason, err = replan, firstErr
 	mu.Unlock()
 	if total > 0 {
 		t.Repairs += total
 		_ = o.deps.Store.UpdateTask(t)
 	}
-	return outputs, replan, firstErr
+	return outputs, replanReason, err
 }
 
 // stepResult wraps executeStep output.

@@ -134,3 +134,41 @@ func TestCancelHandlesAreReleasedWhenATaskEnds(t *testing.T) {
 		t.Error("a finished task still reports as cancellable")
 	}
 }
+
+// executePlan returns as soon as the task is cancelled and leaves its workers
+// to finish on their own (#98). The step a worker was running then ends with
+// an error, which the worker records under the plan's mutex. executePlan has
+// to read that result under the same mutex, or go test -race reports the
+// pair. Whether the worker writes before or after executePlan reads depends
+// on scheduling, so the cancel is repeated until one run has the worker last.
+func TestCancelledPlanReadsItsResultUnderTheLock(t *testing.T) {
+	dir := t.TempDir()
+	fake := testutil.NewFakeOmniRoute(t, testutil.FakeStep{Content: "done", Delay: 3 * time.Second})
+	o, _, _ := newOrchestrator(t, fake, dir)
+
+	for i := 0; i < 30; i++ {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		before := fake.RequestCount()
+		go func() {
+			defer close(done)
+			_, _ = o.Run(ctx, "s1", task.Spec{Prompt: "Fix the typo in README.md.", CWD: dir}, "")
+		}()
+
+		// Cancel once this run's step is waiting on the gateway, so that a
+		// worker is still running when executePlan returns.
+		for deadline := time.Now().Add(10 * time.Second); fake.RequestCount() == before; {
+			if time.Now().After(deadline) {
+				cancel()
+				t.Fatal("no step reached the gateway")
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		cancel()
+		<-done
+		// The abandoned worker records its error just after Run returns.
+		// Give it time to do so while the test, and the race detector, are
+		// still running.
+		time.Sleep(50 * time.Millisecond)
+	}
+}
