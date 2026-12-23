@@ -409,6 +409,49 @@ func TestChatStreamAssemblesSplitToolCall(t *testing.T) {
 	}
 }
 
+// A stream that breaks before the model finished is a failed call, not a short
+// answer: the agent would report the half it got as the result of the task.
+func TestChatStreamReportsAReplyCutShort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"the fix is to\"}}]}\n\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler) // drop the connection
+	}))
+	defer srv.Close()
+
+	resp, err := New(srv.URL, 10*time.Second, "").ChatStream(context.Background(), ChatRequest{
+		Model: "auto/cheap", Messages: []Message{{Role: "user", Content: "go"}},
+	}, nil)
+	if err == nil {
+		t.Fatalf("a dropped stream was returned as a finished reply: %+v", resp.Choices[0])
+	}
+}
+
+// Once the model said it finished, the reply is whole: losing the connection
+// before [DONE] must not throw it away.
+func TestChatStreamKeepsAFinishedReply(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"done\"},\"finish_reason\":\"stop\"}]}\n\n")
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}))
+	defer srv.Close()
+
+	resp, err := New(srv.URL, 10*time.Second, "").ChatStream(context.Background(), ChatRequest{
+		Model: "auto/cheap", Messages: []Message{{Role: "user", Content: "go"}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Choices[0].Message.Content; got != "done" {
+		t.Fatalf("reply = %q", got)
+	}
+}
+
 // A gateway that will not stream still has to work: one retry without stream,
 // and the caller sees the same reply shape.
 func TestChatStreamFallsBackWhenRefused(t *testing.T) {
