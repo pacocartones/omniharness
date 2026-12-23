@@ -426,7 +426,9 @@ func (c *Client) readStream(resp *http.Response, onText func(string)) (*ChatResp
 			}
 		}
 	}
-	if err := scan.Err(); err != nil && text.Len() == 0 && len(calls) == 0 {
+	// Without a finish reason the model was still writing, so what arrived is
+	// not the reply.
+	if err := scan.Err(); err != nil && finish == "" {
 		return nil, c.errf(KindNetwork, 0, "read stream: %v", err)
 	}
 
