@@ -108,6 +108,14 @@ type rpcRequest struct {
 	Params  any    `json:"params,omitempty"`
 }
 
+// rpcNotification is a JSON-RPC 2.0 notification. It has no id field: with one
+// it would be a request.
+type rpcNotification struct {
+	JSONRPC string `json:"jsonrpc"`
+	Method  string `json:"method"`
+	Params  any    `json:"params,omitempty"`
+}
+
 // rpcResponse is a JSON-RPC 2.0 response or notification.
 type rpcResponse struct {
 	JSONRPC string          `json:"jsonrpc"`
@@ -255,12 +263,7 @@ func (c *Client) call(ctx context.Context, method string, params any, out *json.
 
 // notify sends a fire-and-forget notification.
 func (c *Client) notify(method string, params any) error {
-	c.mu.Lock()
-	c.nextID++
-	id := c.nextID
-	c.mu.Unlock()
-	_ = id
-	b, err := json.Marshal(rpcRequest{JSONRPC: "2.0", Method: method, Params: params})
+	b, err := json.Marshal(rpcNotification{JSONRPC: "2.0", Method: method, Params: params})
 	if err != nil {
 		return err
 	}
