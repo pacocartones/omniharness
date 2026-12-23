@@ -201,3 +201,49 @@ func TestToolNameRoundTrip(t *testing.T) {
 		t.Fatal("prefix")
 	}
 }
+
+// A notification has no id. A message that carries one is a request, so a
+// server that waits for notifications/initialized never sees it and may refuse
+// everything after the handshake, as the MCP Python SDK did.
+func TestInitializedIsSentAsANotification(t *testing.T) {
+	if !pythonAvailable() {
+		t.Skip("python not available")
+	}
+	strict := `
+import json, sys
+ready = False
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        ready = ready or msg["method"] == "notifications/initialized"
+        continue
+    reply = {"jsonrpc": "2.0", "id": msg["id"]}
+    if msg["method"] == "initialize":
+        reply["result"] = {"protocolVersion": "2025-03-26", "capabilities": {}, "serverInfo": {"name": "strict", "version": "1"}}
+    elif ready:
+        reply["result"] = {"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}
+    else:
+        reply["error"] = {"code": -32602, "message": "request before initialization was complete"}
+    sys.stdout.write(json.dumps(reply) + "\n")
+    sys.stdout.flush()
+`
+	script := t.TempDir() + "/strict_mcp.py"
+	if err := writeFile(script, strict); err != nil {
+		t.Fatal(err)
+	}
+	c := &Client{server: Server{Name: "strict", Command: "python", Args: []string{script}}}
+	if err := c.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	tools, err := c.ListTools(ctx)
+	if err != nil {
+		t.Fatalf("list tools: %v", err)
+	}
+	if len(tools) != 1 {
+		t.Fatalf("tools %+v", tools)
+	}
+}
